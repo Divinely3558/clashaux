@@ -140,9 +140,16 @@ rm -f ${MIHOMO_SERVICE_FILE} /etc/systemd/system/mihomo.service
 systemctl daemon-reload
 # mihomo 数据目录（config.yaml 若为软链接，只删链接，不删指向的外部文件）
 rm -rf ${MIHOMO_ETC}
+# HTTPS 代理（stunnel TLS 前置：单元、配置与证书）
+systemctl stop clashaux-tls-proxy 2>/dev/null || true
+systemctl disable clashaux-tls-proxy 2>/dev/null || true
+rm -f /etc/systemd/system/clashaux-tls-proxy.service
+rm -rf /etc/clashaux
+systemctl daemon-reload
 # 面板数据文件（保留可执行文件与 install-service.sh）
 rm -f "${EXE_DIR}/clashaux.json" "${EXE_DIR}/basic.json" \\
-    "${EXE_DIR}/base.yaml" "${EXE_DIR}/subscriptions.json"
+    "${EXE_DIR}/base.yaml" "${EXE_DIR}/subscriptions.json" \\
+    "${EXE_DIR}/tls-proxy.json"
 rm -rf "${EXE_DIR}/backups" "${EXE_DIR}/__pycache__"
 EOF
 }
@@ -154,6 +161,7 @@ cmd_purge() {
     echo -e "      - mihomo（deb 包 purge，或 ${MIHOMO_BIN} + systemd 单元）"
     echo -e "      - mihomo 数据目录 ${MIHOMO_ETC}（配置/缓存/metacubexd/geo 数据；"
     echo -e "        config.yaml 软链接指向的外部文件不会删除）"
+    echo -e "      - HTTPS 代理配置与证书（/etc/clashaux 与 clashaux-tls-proxy 单元）"
     echo -e "      - 面板数据（clashaux.json / basic.json / base.yaml / subscriptions.json / backups/）"
     echo -e "    ${GRN}保留：可执行文件 ${EXE} 与本脚本${NC}"
     read -r -p "确认完全卸载？[y/N] " ans

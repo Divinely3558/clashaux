@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=26.11.22">
-<link rel="alternate icon" type="image/png" href="/favicon.png?v=26.11.22">
-<link rel="apple-touch-icon" href="/favicon.png?v=26.11.22">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=26.11.30a">
+<link rel="alternate icon" type="image/png" href="/favicon.png?v=26.11.30a">
+<link rel="apple-touch-icon" href="/favicon.png?v=26.11.30a">
 <title>clashaux</title>
-<link rel="stylesheet" href="/style.css?v=26.11.22">
+<link rel="stylesheet" href="/style.css?v=26.11.30a">
 </head>
 <body>
 <!-- 极光氛围层：4 条渐变光带 + HUD 网格 + 星点 + 扫描线（纯装饰，不参与交互） -->
@@ -90,6 +90,43 @@
         </div>
       </section>
     </div>
+
+    <!-- HTTPS 代理：TLS 终结 -> mihomo mixed-port -->
+    <section class="card" id="secTls">
+      <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 118 0v3"/></svg>HTTPS 代理<span class="badge unknown" id="tpState" style="margin-left:auto">检测中</span></h2>
+      <div class="hint">在 mixed-port 前加一层 stunnel TLS 终结：客户端填 <b>https://本机:端口</b>（默认 8443），CONNECT 域名被包进 TLS，中间路由只能看到加密流量。自签证书需客户端信任一次，可从本卡下载。</div>
+      <div class="tp-grid">
+        <div class="kv">
+          <dt>stunnel4</dt><dd id="tpPkg"><span class="sk"></span></dd>
+          <dt>转发后端</dt><dd id="tpBackend">–</dd>
+          <dt>证书指纹</dt><dd><span class="copyable" id="tpFinger">–</span></dd>
+          <dt>有效期至</dt><dd id="tpExpire">–</dd>
+          <dt>代理地址</dt><dd><span class="copyable" id="tpUrl">–</span></dd>
+        </div>
+        <div class="tp-form">
+          <div class="kv">
+            <dt>监听端口</dt><dd><input type="number" class="input" id="tpPort" style="width:100%;min-width:0" inputmode="numeric" min="1" max="65535" value="8443"></dd>
+            <dt>证书域名</dt><dd><input type="text" class="input" id="tpSans" style="width:100%;min-width:0" placeholder="额外域名或 IP，逗号分隔；本机 IP 自动包含"></dd>
+          </div>
+          <div class="file-row">
+            <button class="btn primary" id="btnTpInstall" hidden>安装 stunnel4</button>
+            <button class="btn primary" id="btnTpSave">保存并应用</button>
+            <button class="btn danger" id="btnTpDisable">停用</button>
+            <button class="btn" id="btnTpDownload">下载证书</button>
+            <button class="btn" id="btnTpCert">重新生成证书</button>
+          </div>
+          <span class="file-name" id="tpDirty" style="display:none;color:var(--warn)">● 未保存</span>
+        </div>
+      </div>
+      <div class="hint" style="margin-top:12px">FlClash / mihomo 客户端配置：已按当前面板参数生成，远程使用只需把 <b>server</b> 改为映射地址。可在下方直接修改后复制或下载，导入客户端（FlClash → 配置 → + → 从文件导入）即可，无需安装 CA。</div>
+      <textarea id="flcEditor" class="input" style="width:100%;min-height:240px;resize:none;margin-top:8px;font-size:12px;line-height:1.5" placeholder="加载中…" spellcheck="false"></textarea>
+      <div class="file-row" style="margin-top:8px">
+        <button class="btn" id="btnFlcCopy">复制配置</button>
+        <button class="btn" id="btnFlcDownload">下载 flclash-home.yaml</button>
+        <button class="btn" id="btnFlcReset">恢复默认</button>
+        <span class="file-name" id="flcDirty" style="display:none;color:var(--warn)">● 已修改</span>
+      </div>
+    </section>
 
     <div class="col-2 col-2-flip">
       <section class="card" id="secBase">
@@ -571,6 +608,162 @@ $("btnBasicSave").onclick = async () => {
   btn.disabled = false;
 };
 
+/* ---------- HTTPS 代理 ---------- */
+let tlsDirty = false;
+
+function tlsMarkDirty() {
+  tlsDirty = true;
+  $("tpDirty").style.display = "";
+}
+["tpPort", "tpSans"].forEach(id => $(id).addEventListener("input", tlsMarkDirty));
+
+function tlsCopy(text, tip) {
+  if (!text || text === "–") return;
+  navigator.clipboard.writeText(text).then(
+    () => toast(tip),
+    () => {   // http 环境下 clipboard 不可用，回退旧接口（与订阅链接复制一致）
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select(); document.execCommand("copy"); ta.remove(); toast(tip);
+    }
+  );
+}
+
+async function loadTlsProxy() {
+  try {
+    renderTls(await api("/api/tls/status"));
+  } catch (e) { /* 15s 轮询失败静默，避免刷屏 */ }
+}
+
+function renderTls(d) {
+  const badge = $("tpState");
+  const pkgOk = !!d.pkg.installed;
+  if (!pkgOk) { badge.className = "badge unknown"; badge.textContent = "未安装"; }
+  else if (d.service.active === "active") { badge.className = "badge on"; badge.textContent = "运行中"; }
+  else if (d.config.enabled) { badge.className = "badge off"; badge.textContent = "已停止"; }
+  else { badge.className = "badge unknown"; badge.textContent = "已停用"; }
+
+  $("btnTpInstall").hidden = pkgOk;
+  $("btnTpSave").disabled = !pkgOk;
+  $("btnTpDisable").disabled = !pkgOk || !d.config.enabled;
+  $("btnTpDownload").disabled = !(pkgOk && d.cert.exists);
+  $("btnTpCert").disabled = !pkgOk;
+
+  $("tpPkg").textContent = pkgOk ? "v" + d.pkg.version : "未安装";
+  $("tpBackend").textContent = d.config.backend || "–";
+
+  const fp = $("tpFinger");
+  fp.textContent = d.cert.exists ? d.cert.fingerprint_short : "未生成";
+  fp.title = d.cert.exists ? "点击复制完整指纹：" + d.cert.fingerprint : "证书未生成";
+  fp.onclick = () => d.cert.exists && tlsCopy(d.cert.fingerprint, "已复制证书指纹");
+
+  $("tpExpire").textContent = d.cert.exists
+    ? d.cert.not_after + "（剩 " + d.cert.days_left + " 天）" : "–";
+
+  const urlEl = $("tpUrl");
+  urlEl.textContent = d.proxy_url || "–";
+  urlEl.title = d.proxy_url ? "点击复制：" + d.proxy_url : "";
+  urlEl.onclick = () => tlsCopy(d.proxy_url, "已复制代理地址");
+
+  // 每 15s 轮询一次：用户正在编辑时不要覆盖输入框，否则会吃掉输入
+  if (!tlsDirty) {
+    $("tpPort").value = d.config.port || 8443;
+    $("tpSans").value = (d.config.extra_sans || []).join(", ");
+  }
+}
+
+function tlsPayload() {
+  return {
+    enabled: true,
+    port: parseInt($("tpPort").value, 10) || 0,
+    bind: "0.0.0.0",
+    extra_sans: $("tpSans").value.split(",").map(s => s.trim()).filter(Boolean),
+  };
+}
+
+// 统一繁忙态：请求期间禁用全部按钮，结束后由 renderTls 按真实状态复位
+async function tlsRun(fn) {
+  ["btnTpInstall", "btnTpSave", "btnTpDisable", "btnTpCert", "btnTpDownload"]
+    .forEach(id => $(id).disabled = true);
+  try { await fn(); } catch (e) { toast(e.message, false); }
+  await loadTlsProxy();
+}
+
+$("btnTpSave").onclick = () => tlsRun(async () => {
+  const p = tlsPayload();
+  if (!(p.port >= 1 && p.port <= 65535)) { toast("端口需在 1-65535 之间", false); return; }
+  const d = await api("/api/tls/apply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(p),
+  });
+  toast(d.message || d.error, d.ok, d.detail || "");
+  if (d.ok) { tlsDirty = false; $("tpDirty").style.display = "none"; loadFlcTemplate(); }
+});
+
+$("btnTpDisable").onclick = async () => {
+  if (!await popConfirm($("btnTpDisable"))) return;
+  tlsRun(async () => {
+    const d = await api("/api/tls/disable", { method: "POST" });
+    toast(d.message || d.error, d.ok, d.detail || "");
+  });
+};
+
+$("btnTpInstall").onclick = () => tlsRun(async () => {
+  const d = await api("/api/tls/install-pkg", { method: "POST" });
+  toast(d.message || d.error, d.ok, d.detail || "");
+});
+
+$("btnTpCert").onclick = async () => {
+  if (!await popConfirm($("btnTpCert"))) return;
+  tlsRun(async () => {
+    const d = await api("/api/tls/cert/regenerate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ extra_sans: tlsPayload().extra_sans }),
+    });
+    toast(d.message || d.error, d.ok, d.detail || "");
+  });
+};
+
+$("btnTpDownload").onclick = async () => {
+  try {
+    const t = await api("/api/ticket", { method: "POST" });
+    window.open("/api/tls/cert?ticket=" + encodeURIComponent(t.ticket));
+  } catch (e) { toast(e.message, false); }
+};
+
+/* ---------- FlClash 客户端配置 ---------- */
+let flcDirty = false;
+$("flcEditor").addEventListener("input", () => {
+  flcDirty = true;
+  $("flcDirty").style.display = "";
+});
+
+async function loadFlcTemplate(force = false) {
+  if (flcDirty && !force) return;   // 用户已手动修改，不覆盖编辑区
+  try {
+    const d = await api("/api/tls/flclash");
+    if (d.ok) {
+      $("flcEditor").value = d.yaml;
+      flcDirty = false;
+      $("flcDirty").style.display = "none";
+    }
+  } catch (e) { /* 加载失败静默，不打断面板 */ }
+}
+
+$("btnFlcCopy").onclick = () => tlsCopy($("flcEditor").value, "已复制 FlClash 配置");
+$("btnFlcDownload").onclick = () => {
+  // 用当前编辑区内容在本地下载，保留用户修改
+  const blob = new Blob([$("flcEditor").value], { type: "application/x-yaml;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "flclash-home.yaml";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+$("btnFlcReset").onclick = () => loadFlcTemplate(true);
+
 /* ---------- 服务状态 ---------- */
 async function refreshStatus() {
   try {
@@ -620,6 +813,7 @@ async function refreshStatus() {
       window.__cfgCreatedNotified = true;
       toast("未找到生效配置，已自动生成 " + (d.config.path || "config.yaml"));
     }
+    loadTlsProxy();
   } catch (e) { /* 静默轮询失败 */ }
 }
 
@@ -1497,6 +1691,8 @@ async function afterAuth() {
   refreshSubs();
   loadBase();
   loadBasic();
+  loadTlsProxy();
+  loadFlcTemplate();
 }
 
 (async () => {

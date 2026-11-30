@@ -1,8 +1,34 @@
 """共享工具函数。"""
 import os
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+def local_ips() -> list[str]:
+    """本机非回环 IPv4 列表（UDP 探路 + 主机名解析补充，去重保序）。
+
+    证书 SAN 与「代理地址」展示共用，失败时返回空列表。
+    """
+    ips: list[str] = []
+
+    def _add(ip: str) -> None:
+        if ip and ip not in ips and not ip.startswith("127."):
+            ips.append(ip)
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("223.5.5.5", 53))
+            _add(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            _add(item[4][0])
+    except OSError:
+        pass
+    return ips
 
 
 def run_cmd(args: list[str], timeout: float = 30, silent: bool = False) -> tuple[int, str]:

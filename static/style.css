@@ -750,6 +750,29 @@ pre::-webkit-scrollbar-track, .out::-webkit-scrollbar-track,
   font-size: 11px;
 }
 
+/* ---------- HTTPS 代理卡 ---------- */
+.tp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(280px, .95fr);
+  gap: 12px 24px;
+  align-items: start;
+}
+.tp-grid > .kv { margin: 0; align-content: start; }
+.tp-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tp-form > .kv { margin: 0; }
+.copyable {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--cyan);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  transition: color .15s;
+}
+.copyable:hover { color: #a5f3fc; text-decoration: underline; }
+
 /* ---------- 响应式 ---------- */
 @media (max-width: 1240px) {
   .col-2 { grid-template-columns: minmax(0, 1fr); }
@@ -763,6 +786,7 @@ pre::-webkit-scrollbar-track, .out::-webkit-scrollbar-track,
   .workspace-heading h2 { font-size: 22px; }
   .kv { grid-template-columns: minmax(120px, auto) minmax(0, 1fr) !important; }
   .card.service .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tp-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
 @media (max-width: 600px) {
   main { padding: 14px 12px 36px; }

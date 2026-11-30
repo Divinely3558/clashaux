@@ -22,9 +22,10 @@ from core import config as cfg
 from core import mihomo
 from core import service as svc
 from core import subscription as subm
+from core import tlsproxy
 from core.config import ConfigError
 from core.paths import BUNDLE_DIR, DATA_DIR
-from core.utils import atomic_write
+from core.utils import atomic_write, local_ips
 
 logger = logging.getLogger("clashaux")
 
@@ -102,6 +103,13 @@ class BasicBody(BaseModel):
     mixed_port: int = 7890
 
 
+class TlsBody(BaseModel):
+    enabled: bool = True
+    port: int = 8443
+    bind: str = "0.0.0.0"
+    extra_sans: list[str] = []
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """启动时：检测 mihomo 并释放内置面板；释放 install-service.sh；剥离 base.yaml 基础设置键。"""
@@ -130,6 +138,12 @@ async def lifespan(_app: FastAPI):
     if not r.get("ok"):
         logger.warning("install-service.sh 释放失败: %s", r.get("error"))
     try:
+        t = tlsproxy.boot_check()
+        if t.get("warning"):
+            logger.warning("HTTPS 代理: %s", t["warning"])
+    except OSError as e:
+        logger.warning("HTTPS 代理启动自检失败: %s", e)
+    try:
         if basicm.strip_base_file(cfg.BASE_FILE):
             logger.info("base.yaml 中的基础设置键已迁移到 basic.json")
     except OSError as e:
@@ -148,8 +162,12 @@ async def _check_auth(request: Request):
                             "/api/login", "/api/mihomo/detect",
                             "/api/mihomo/upload-install"):
         return None
-    # 备份下载链接通过短时效 ticket 鉴权（避免 token 留在浏览器历史）
+    # 备份/证书下载链接通过短时效 ticket 鉴权（避免 token 留在浏览器历史）
     if request.url.path.startswith("/api/backups/") and request.url.path.endswith("/download"):
+        if _check_ticket(request.query_params.get("ticket", "")):
+            return None
+        return JSONResponse({"error": "未授权或票据已过期"}, status_code=401)
+    if request.url.path == "/api/tls/cert":
         if _check_ticket(request.query_params.get("ticket", "")):
             return None
         return JSONResponse({"error": "未授权或票据已过期"}, status_code=401)
@@ -462,7 +480,70 @@ async def api_basic_save(body: BasicBody):
     result["message"] = ("生效配置不存在，已按基础设置自动生成并写入，mihomo 已重载"
                          if result.get("created")
                          else "基础设置已保存并写入配置最头部，mihomo 已重载")
+    # mixed-port 变更后同步 HTTPS 代理的转发目标（未启用时自动跳过）
+    try:
+        t = await asyncio.to_thread(tlsproxy.sync_backend)
+        if not t.get("ok"):
+            result["message"] += f"；HTTPS 代理后端同步失败: {t.get('error', '')}"
+    except OSError:
+        logger.warning("HTTPS 代理后端端口同步失败", exc_info=True)
     return result
+
+
+@app.get("/api/tls/status")
+async def api_tls_status():
+    """HTTPS 代理（stunnel TLS 前置）状态汇总。"""
+    return await asyncio.to_thread(tlsproxy.status)
+
+
+@app.post("/api/tls/apply")
+async def api_tls_apply(body: TlsBody):
+    """保存并应用：端口/证书域名写盘，启用并重启 stunnel，探活失败自动回滚。"""
+    return await asyncio.to_thread(tlsproxy.apply, body.model_dump())
+
+
+@app.post("/api/tls/disable")
+async def api_tls_disable():
+    """停用 HTTPS 代理（保留配置与证书）。"""
+    return await asyncio.to_thread(tlsproxy.set_enabled, False)
+
+
+@app.post("/api/tls/install-pkg")
+async def api_tls_install_pkg():
+    """一键安装 stunnel4（apt-get install -y）。"""
+    return await asyncio.to_thread(tlsproxy.install_pkg)
+
+
+@app.post("/api/tls/cert/regenerate")
+async def api_tls_cert_regenerate(body: TlsBody):
+    """重新生成自签证书；服务在运行时自动重启生效。"""
+    return await asyncio.to_thread(tlsproxy.regenerate_cert, body.extra_sans)
+
+
+@app.get("/api/tls/cert")
+async def api_tls_cert():
+    """下载公开证书（.crt），通过 ticket 鉴权。"""
+    path = await asyncio.to_thread(tlsproxy.cert_file)
+    if path is None:
+        return {"ok": False, "error": "证书不存在"}
+    return FileResponse(path, filename="clashaux-tls.crt")
+
+
+@app.get("/api/tls/flclash")
+async def api_tls_flclash():
+    """按当前面板参数生成 FlClash 客户端配置（JSON 包装，前端复制/本地下载）。"""
+    return {"ok": True, "yaml": await asyncio.to_thread(tlsproxy.flclash_template)}
+
+
+@app.post("/api/tls/service/{action}")
+async def api_tls_service(action: str):
+    return await asyncio.to_thread(tlsproxy.action, action)
+
+
+@app.delete("/api/tls")
+async def api_tls_remove():
+    """完全移除 HTTPS 代理（单元、配置、证书）。"""
+    return await asyncio.to_thread(tlsproxy.remove)
 
 
 @app.post("/api/service/{action}")
@@ -629,12 +710,8 @@ app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
 
 def _lan_ip() -> str:
     """取本机局域网 IP（用于展示局域网访问地址，失败返回空串）。"""
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("223.5.5.5", 53))
-            return s.getsockname()[0]
-    except OSError:
-        return ""
+    ips = local_ips()
+    return ips[0] if ips else ""
 
 
 def _startup_banner() -> None:

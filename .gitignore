@@ -20,6 +20,7 @@ env/
 clashaux.json
 basic.json
 subscriptions.json
+tls-proxy.json
 mihomo-install.json
 config.yaml
 cache.db

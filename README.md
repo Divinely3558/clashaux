@@ -1,6 +1,6 @@
 # clashaux
 
-**v26.11.22**
+**v26.11.30a**
 
 mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅和服务。
 
@@ -16,6 +16,8 @@ mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅�
 - **内置 geo 数据** — geoip.dat / geosite.dat / country.mmdb 打包进可执行文件，检测到 mihomo 后释放到其数据目录（`-d` 目录），mihomo 可直接加载 GeoIP/GeoSite 规则；可执行文件同目录 `assets/` 下放置同名文件可外部覆盖（单文件粒度，缺失回退内置），免重新打包即可更新 geo 数据
 - **内置面板** — metacubexd 打包进程序，检测到 mihomo 后自动释放到 **mihomo 数据目录**（systemd 单元 `-d` 参数，deb 安装默认为 `/etc/mihomo`）下的 `metacubexd/`，无需联网下载；「基础设置」卡的「升级面板」按钮支持上传官方 `compressed-dist.tgz` 升级面板：弹窗显示当前面板版本（读 `index.html` 的 `appVersion`）与应选升级包，安装前校验包内含 `index.html` 且版本必须高于当前面板，先解压到临时目录校验通过再原子替换、失败自动还原，deb/rpm/AppImage/exe/dmg 等桌面客户端包与超大文件直接拒绝；升级弹窗标题栏的「重新释放面板」可随时恢复内置版本（面板文件丢失、损坏、误删或升级后回退时使用）；「打开面板」跳转时把当前 `secret` 写在 URL 片段里（`#/setup?hostname=&port=&secret=`），metacubexd 读后即连并替换为 `#/overview`，无需再输密码——片段不发给内核、不进浏览器历史，直接访问或收藏 `/ui/` 仍需手输密钥
 - **配置备份** — 自动保留最近 5 份配置备份，支持下载与上传；上传备份先经 mihomo -t 校验，重名自动追加序号，超出 5 份自动清理最旧；可直接回滚
+- **HTTPS 代理** — 在 mixed-port 前加一层 stunnel TLS 终结（默认监听 8443），客户端以 `https://IP:端口` 连接，CONNECT 目标域名包裹在 TLS 内，适合经蒲公英映射等跨网远程接入；支持 stunnel4 一键安装（apt）、保存并应用（TLS+CONNECT 探活，失败自动回滚配置与证书）、停用、证书下载与重新生成；证书为「自签 CA + 服务端证书」两级结构（服务端含 serverAuth EKU 与 SAN，兼容 Windows schannel / Chrome / Zero Omega），改证书域名只重签服务端证书，CA 不变、客户端无需重新导入；转发后端跟随 mixed-port 自动同步
+- **FlClash 客户端配置** — HTTPS 代理卡内置 mihomo / FlClash 配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），可在线编辑后复制或下载 `flclash-home.yaml`，远程使用只需把 `server` 改为映射地址即可导入，支持一键恢复默认，客户端无需安装 CA
 - **面板设置** — 点击左上角 Logo 弹出设置弹窗，验证当前 Token 后可修改端口与 Token；改 Token 即时生效，改端口保存后自动重启绑定新地址
 - **网站图标** — favicon.svg 优先、favicon.png 兜底，浏览器标签页/侧边栏显示面板图标；鉴权白名单放行图标文件
 - **界面主题** — 内置「极光深空」深色主题：4 条漂移极光光带 + HUD 网格 + 星点 + 缓慢扫描线组成的氛围背景层、半透明玻璃卡片、渐变发光描边与状态指示；卡片支持悬停浮起与光标微光，桌面/手机自适应，并跟随系统「减少动效」偏好关闭全部动画
@@ -114,15 +116,18 @@ uv run pyinstaller --onefile \
 | `basic.json` | 基础连接设置（external-controller/external-ui/secret/mixed-port），首次运行自动生成 |
 | `base.yaml` | 配置换头的头部模板（不含基础连接设置） |
 | `subscriptions.json` | 已保存的订阅链接 |
+| `tls-proxy.json` | HTTPS 代理运行状态（启用/监听端口/额外证书域名/证书指纹），首次「保存并应用」后生成 |
+| `/etc/clashaux/` | HTTPS 代理系统侧文件（非程序目录）：`tls-proxy.conf`（stunnel 配置）与 `certs/`（CA 与服务端证书，私钥 600、目录 700），由面板生成，完全卸载时清理 |
 | `mihomo-install.json` | 最近一次通过面板安装/升级的包信息（架构/GOAMD64 档位/版本），供内核升级校验比对（当前档位优先读内核二进制内嵌的编译参数，此文件作兜底）；首次面板内安装或升级后生成 |
 | `assets/` | 打包内置资源目录：`metacubexd.tgz`（面板包）、`geoip.dat` / `geosite.dat` / `country.mmdb`（GeoIP/GeoSite/MMDB 数据源），打包时按 `--add-data` 从此目录读取并打进可执行文件，运行时释放到 mihomo 数据目录 |
-| `install-service.sh` | 面板服务管理脚本（打包进可执行文件，启动时释放到程序目录）：安装/启用/取消开机自启、查看状态日志、卸载面板服务、完全卸载（面板 + mihomo + 数据文件，保留可执行文件）；无参数运行进入交互菜单 |
+| `install-service.sh` | 面板服务管理脚本（打包进可执行文件，启动时释放到程序目录）：安装/启用/取消开机自启、查看状态日志、卸载面板服务、完全卸载（面板 + mihomo + 数据文件，并清理 HTTPS 代理的 stunnel 单元与 `/etc/clashaux/`，保留可执行文件）；无参数运行进入交互菜单 |
 | `backups/` | 配置备份（最近 5 份） |
 
 ## 前置条件
 
 - Linux 系统，mihomo 已由用户自行安装（推荐 deb 包，面板自动识别 systemd 单元中的二进制与 `-d` 数据目录；未安装时面板拒绝登录）
 - 面板需以 root 运行（操作 systemd reload、写入 mihomo 数据目录配置）
+- 使用「HTTPS 代理」需 Debian 系发行版（面板通过 apt 一键安装 stunnel4）与本机 openssl（生成证书）；不启用该功能则无此要求
 - x86-64 与 ARM 均支持；ARM 机器上的可执行文件需在该机按「打包为可执行文件」一节的命令自行打包
 
 ## 技术栈
@@ -133,6 +138,21 @@ uv run pyinstaller --onefile \
 - PyYAML
 
 ## 更新日志
+
+### v26.11.30a
+
+**新增**
+
+- 「HTTPS 代理」卡片：在 mihomo mixed-port 前叠加 stunnel TLS 终结（默认监听 8443），客户端以 `https://IP:端口` 连接，CONNECT 目标域名包裹在 TLS 内，适合经蒲公英映射等跨网远程接入
+- stunnel4 一键安装（apt，失败自动 `apt-get update` 后重试一次）、保存并应用、停用、服务状态与可复制的代理地址展示；应用后自动 TLS+CONNECT 探活，失败自动回滚配置与证书并附服务日志
+- 证书管理：自动生成「自签 CA + 服务端证书」两级证书，服务端证书含 serverAuth EKU 与 SAN（本机回环 + 全部本机 IP + 自定义域名/IP），兼容 Windows schannel / Chrome / Zero Omega；CA 证书可下载导入客户端，修改证书域名只重签服务端证书，CA 不变、客户端无需重新导入
+- FlClash / mihomo 客户端配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），支持在线编辑、复制、下载 `flclash-home.yaml` 与恢复默认，客户端无需安装 CA
+- 基础设置修改 mixed-port 后自动同步 stunnel 转发后端，面板启动时自检单元与后端一致性
+
+**变更**
+
+- `install-service.sh` 完全卸载（purge）新增清理 `clashaux-tls-proxy` systemd 单元、`/etc/clashaux/`（stunnel 配置与证书）与 `tls-proxy.json`
+- 版本号统一为 `26.11.30a`（`pyproject.toml`、`uv.lock` 与静态资源缓存参数 `?v=`）
 
 ### v26.11.22
 
