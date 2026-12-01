@@ -1,6 +1,6 @@
 # clashaux
 
-**v26.12.01a**
+**v26.12.01a0**
 
 mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅和服务。
 
@@ -139,7 +139,7 @@ uv run pyinstaller --onefile \
 
 ## 更新日志
 
-### v26.12.01a
+### v26.12.01a0
 
 **新增**
 
@@ -150,7 +150,7 @@ uv run pyinstaller --onefile \
 **变更**
 
 - 二进制探测兼容 `stunnel4`（Debian 系）与 `stunnel`（其余发行版）；stunnel 降权用户按 `stunnel4` → `stunnel` 顺序探测，都不存在则以 root 运行
-- 版本号统一为 `26.12.01a`（`pyproject.toml`、`uv.lock` 与静态资源缓存参数 `?v=`）
+- 版本号改为 PEP 440 规范的 `YY.MM.DDaN`：`YY.MM.DD` 为日期，`N` 为当日发布序号（从 0 递增），本版为 `26.12.01a0`；`pyproject.toml`、`README.md`、静态资源缓存参数 `?v=` 写法一致，`uv.lock` 按 PEP 440 规范化为 `26.12.1a0`，Git tag 加 `v` 前缀（`v26.12.01a0`）
 
 ### v26.11.30a
 
