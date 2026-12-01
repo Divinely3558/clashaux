@@ -1,6 +1,6 @@
 # clashaux
 
-**v26.11.30a**
+**v26.12.01a**
 
 mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅和服务。
 
@@ -16,7 +16,7 @@ mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅�
 - **内置 geo 数据** — geoip.dat / geosite.dat / country.mmdb 打包进可执行文件，检测到 mihomo 后释放到其数据目录（`-d` 目录），mihomo 可直接加载 GeoIP/GeoSite 规则；可执行文件同目录 `assets/` 下放置同名文件可外部覆盖（单文件粒度，缺失回退内置），免重新打包即可更新 geo 数据
 - **内置面板** — metacubexd 打包进程序，检测到 mihomo 后自动释放到 **mihomo 数据目录**（systemd 单元 `-d` 参数，deb 安装默认为 `/etc/mihomo`）下的 `metacubexd/`，无需联网下载；「基础设置」卡的「升级面板」按钮支持上传官方 `compressed-dist.tgz` 升级面板：弹窗显示当前面板版本（读 `index.html` 的 `appVersion`）与应选升级包，安装前校验包内含 `index.html` 且版本必须高于当前面板，先解压到临时目录校验通过再原子替换、失败自动还原，deb/rpm/AppImage/exe/dmg 等桌面客户端包与超大文件直接拒绝；升级弹窗标题栏的「重新释放面板」可随时恢复内置版本（面板文件丢失、损坏、误删或升级后回退时使用）；「打开面板」跳转时把当前 `secret` 写在 URL 片段里（`#/setup?hostname=&port=&secret=`），metacubexd 读后即连并替换为 `#/overview`，无需再输密码——片段不发给内核、不进浏览器历史，直接访问或收藏 `/ui/` 仍需手输密钥
 - **配置备份** — 自动保留最近 5 份配置备份，支持下载与上传；上传备份先经 mihomo -t 校验，重名自动追加序号，超出 5 份自动清理最旧；可直接回滚
-- **HTTPS 代理** — 在 mixed-port 前加一层 stunnel TLS 终结（默认监听 8443），客户端以 `https://IP:端口` 连接，CONNECT 目标域名包裹在 TLS 内，适合经蒲公英映射等跨网远程接入；支持 stunnel4 一键安装（apt）、保存并应用（TLS+CONNECT 探活，失败自动回滚配置与证书）、停用、证书下载与重新生成；证书为「自签 CA + 服务端证书」两级结构（服务端含 serverAuth EKU 与 SAN，兼容 Windows schannel / Chrome / Zero Omega），改证书域名只重签服务端证书，CA 不变、客户端无需重新导入；转发后端跟随 mixed-port 自动同步
+- **HTTPS 代理** — 在 mixed-port 前加一层 stunnel TLS 终结（默认监听 8443），客户端以 `https://IP:端口` 连接，CONNECT 目标域名包裹在 TLS 内，适合经蒲公英映射等跨网远程接入；支持 stunnel 一键安装（自动识别 apt/dnf/yum/zypper/pacman/apk，失败或无法识别时在卡片给出本机手动安装命令）、保存并应用（TLS+CONNECT 探活，失败自动回滚配置与证书）、停用、证书下载与重新生成；证书为「自签 CA + 服务端证书」两级结构（服务端含 serverAuth EKU 与 SAN，兼容 Windows schannel / Chrome / Zero Omega），改证书域名只重签服务端证书，CA 不变、客户端无需重新导入；转发后端跟随 mixed-port 自动同步
 - **FlClash 客户端配置** — HTTPS 代理卡内置 mihomo / FlClash 配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），可在线编辑后复制或下载 `flclash-home.yaml`，远程使用只需把 `server` 改为映射地址即可导入，支持一键恢复默认，客户端无需安装 CA
 - **面板设置** — 点击左上角 Logo 弹出设置弹窗，验证当前 Token 后可修改端口与 Token；改 Token 即时生效，改端口保存后自动重启绑定新地址
 - **网站图标** — favicon.svg 优先、favicon.png 兜底，浏览器标签页/侧边栏显示面板图标；鉴权白名单放行图标文件
@@ -127,7 +127,7 @@ uv run pyinstaller --onefile \
 
 - Linux 系统，mihomo 已由用户自行安装（推荐 deb 包，面板自动识别 systemd 单元中的二进制与 `-d` 数据目录；未安装时面板拒绝登录）
 - 面板需以 root 运行（操作 systemd reload、写入 mihomo 数据目录配置）
-- 使用「HTTPS 代理」需 Debian 系发行版（面板通过 apt 一键安装 stunnel4）与本机 openssl（生成证书）；不启用该功能则无此要求
+- 使用「HTTPS 代理」需系统可用 stunnel（面板自动识别 apt/dnf/yum/zypper/pacman/apk 尝试安装，识别不到或安装失败时给出本机手动安装命令，装好后点「重新检测」即可）与本机 openssl（生成证书）；不启用该功能则无此要求
 - x86-64 与 ARM 均支持；ARM 机器上的可执行文件需在该机按「打包为可执行文件」一节的命令自行打包
 
 ## 技术栈
@@ -138,6 +138,19 @@ uv run pyinstaller --onefile \
 - PyYAML
 
 ## 更新日志
+
+### v26.12.01a
+
+**新增**
+
+- stunnel 一键安装不再限定 Debian 系：自动识别本机包管理器（apt → stunnel4，dnf / yum / zypper / pacman / apk → stunnel）并执行对应安装命令，安装失败或包索引过期时自动刷新源重试一次（pacman 不自动刷新源，避免整机滚动升级）
+- 未安装 stunnel 时卡片显示本机发行版（读 `/etc/os-release`）与对应安装命令，可点击复制；识别不到包管理器时按钮改为「重新检测」，点击弹出手动安装命令（全部发行版），装好后点一下即刷新状态
+- 自动安装失败时详情里附上本机手动安装命令与原始输出，无需再查文档
+
+**变更**
+
+- 二进制探测兼容 `stunnel4`（Debian 系）与 `stunnel`（其余发行版）；stunnel 降权用户按 `stunnel4` → `stunnel` 顺序探测，都不存在则以 root 运行
+- 版本号统一为 `26.12.01a`（`pyproject.toml`、`uv.lock` 与静态资源缓存参数 `?v=`）
 
 ### v26.11.30a
 

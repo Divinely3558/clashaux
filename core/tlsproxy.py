@@ -1,8 +1,8 @@
 """HTTPS 代理前置：stunnel TLS 终结 -> mihomo mixed-port。
 
-面板负责 stunnel4 的检测/一键安装、自签证书生成、配置与 systemd 服务
-生命周期；证书与配置放在 /etc/clashaux/，与系统包自带的 /etc/stunnel
-隔离，互不干扰，也便于完全卸载时清理。
+面板负责 stunnel 的检测/一键安装（按发行版选 apt/dnf/yum/zypper/pacman/apk）、
+自签证书生成、配置与 systemd 服务生命周期；证书与配置放在 /etc/clashaux/，
+与系统包自带的 /etc/stunnel 隔离，互不干扰，也便于完全卸载时清理。
 
 设计要点：
 - 后端固定 127.0.0.1:<mixed-port>，端口值每次从 basic.json 读取；
@@ -50,6 +50,47 @@ CERT_DAYS = 3650
 _SAN_RE = re.compile(r"^[A-Za-z0-9.\-:_]+$")
 _ACTIONS = ("start", "stop", "restart")
 
+# 各发行版包管理器：(键, 可执行文件, 包名, 安装参数, 索引刷新参数)
+_PKG_MANAGERS = (
+    ("apt", "apt-get", "stunnel4",
+     ("apt-get", "install", "-y", "stunnel4"),
+     ("apt-get", "update")),
+    ("dnf", "dnf", "stunnel",
+     ("dnf", "install", "-y", "stunnel"),
+     ("dnf", "makecache")),
+    ("yum", "yum", "stunnel",
+     ("yum", "install", "-y", "stunnel"),
+     ("yum", "makecache")),
+    ("zypper", "zypper", "stunnel",
+     ("zypper", "--non-interactive", "install", "stunnel"),
+     ("zypper", "--non-interactive", "refresh")),
+    ("pacman", "pacman", "stunnel",
+     ("pacman", "-S", "--needed", "--noconfirm", "stunnel"),
+     None),
+    ("apk", "apk", "stunnel",
+     ("apk", "add", "stunnel"),
+     ("apk", "update")),
+)
+
+# 前端/详情弹窗展示的手动安装命令（按发行版给一条）
+_MANUAL_CMDS = {
+    "apt": "sudo apt install stunnel4",
+    "dnf": "sudo dnf install stunnel",
+    "yum": "sudo yum install stunnel",
+    "zypper": "sudo zypper install stunnel",
+    "pacman": "sudo pacman -S stunnel",
+    "apk": "sudo apk add stunnel",
+}
+
+# 识别不出发行版时列出的全部命令
+_GENERIC_MANUAL = (
+    "Debian/Ubuntu/Kali:  sudo apt install stunnel4\n"
+    "Fedora/RHEL/Rocky:   sudo dnf install stunnel\n"
+    "openSUSE:            sudo zypper install stunnel\n"
+    "Arch/Manjaro:        sudo pacman -S stunnel\n"
+    "Alpine:              sudo apk add stunnel"
+)
+
 
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
@@ -93,53 +134,109 @@ def backend_target() -> str:
     return f"127.0.0.1:{port}"
 
 
+def _os_release() -> dict:
+    """解析 /etc/os-release，用于在卡片上标明本机发行版。"""
+    data: dict[str, str] = {}
+    try:
+        text = Path("/etc/os-release").read_text(encoding="utf-8")
+    except OSError:
+        return data
+    for line in text.splitlines():
+        k, _, v = line.partition("=")
+        if v:
+            data[k.strip()] = v.strip().strip('"')
+    return data
+
+
+def _pm() -> tuple | None:
+    """返回本机第一个可用的包管理器定义，识别不到返回 None。"""
+    for item in _PKG_MANAGERS:
+        if shutil.which(item[1]):
+            return item
+    return None
+
+
+def manual_install(pm_key: str = "") -> str:
+    """本机对应的手动安装命令；识别不到包管理器时给出各发行版命令。"""
+    return _MANUAL_CMDS.get(pm_key) or _GENERIC_MANUAL
+
+
 def pkg_info() -> dict:
-    """检测 stunnel4 是否可用（只看二进制与版本，不依赖 systemd）。"""
-    bin_path = shutil.which("stunnel4") or ""
+    """检测 stunnel 是否可用（只看二进制与版本，不依赖 systemd）。
+
+    不同发行版二进制名不同：Debian 系为 stunnel4，其余多为 stunnel。
+    """
+    bin_path = shutil.which("stunnel4") or shutil.which("stunnel") or ""
     version = ""
     if bin_path:
         _, out = run_cmd([bin_path, "-version"], timeout=10, silent=True)
         m = re.search(r"stunnel\s+(\d+(?:\.\d+)+)", out, re.I)
         version = m.group(1) if m else "unknown"
-    return {"installed": bool(bin_path), "version": version, "bin": bin_path}
+    pm = _pm()
+    key = pm[0] if pm else ""
+    return {
+        "installed": bool(bin_path),
+        "version": version,
+        "bin": bin_path,
+        "manager": key,                     # apt/dnf/yum/zypper/pacman/apk，空表示无法自动安装
+        "package": pm[2] if pm else "stunnel",
+        "distro": _os_release().get("PRETTY_NAME", ""),
+        "manual": manual_install(key),      # 本机手动安装命令（多行文本）
+    }
 
 
 def install_pkg() -> dict:
-    """一键安装 stunnel4（apt），失败时附带原始输出供详情弹窗展示。"""
+    """一键安装 stunnel：自动识别发行版包管理器，失败时给出手动安装命令。"""
     if err := require_root():
         return {"ok": False, "error": err}
     info = pkg_info()
     if info["installed"]:
-        return {"ok": True, "message": f"stunnel4 已安装（v{info['version']}）"}
+        return {"ok": True, "message": f"stunnel 已安装（v{info['version']}）"}
+
+    pm = _pm()
+    if not pm:
+        return {"ok": False, "manual": True,
+                "error": "未识别到可用的包管理器，请手动安装 stunnel",
+                "detail": "装好 stunnel 后点卡片上的「重新检测」刷新状态。\n\n"
+                          + _GENERIC_MANUAL}
+
+    key, _, pkg, install_args, refresh_args = pm
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
 
-    def _run(args: list[str]) -> tuple[int, str]:
+    def _run(args: tuple[str, ...] | list[str]) -> tuple[int, str]:
         try:
-            p = subprocess.run(args, capture_output=True, text=True,
+            p = subprocess.run(list(args), capture_output=True, text=True,
                                timeout=600, env=env)
         except (OSError, subprocess.TimeoutExpired) as e:
             return 1, str(e)
         return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
 
-    rc, out = _run(["apt-get", "install", "-y", "stunnel4"])
-    if rc != 0:
-        # 包索引过期是最常见原因：更新后重试一次
-        _, up = _run(["apt-get", "update"])
-        rc, out2 = _run(["apt-get", "install", "-y", "stunnel4"])
-        out = f"{out}\n{up}\n{out2}"
+    rc, out = _run(install_args)
+    if rc != 0 and refresh_args:
+        # 包索引过期是最常见原因：刷新后重试一次
+        _, fresh = _run(refresh_args)
+        rc, out3 = _run(install_args)
+        out = f"{out}\n{fresh}\n{out3}"
     info = pkg_info()
-    if not info["installed"]:
-        return {"ok": False, "error": "stunnel4 安装失败（检查网络或软件源）",
-                "detail": out[-2000:]}
-    return {"ok": True, "message": f"stunnel4 已安装（v{info['version']}）"}
+    if info["installed"]:
+        return {"ok": True, "message": f"stunnel 已安装（v{info['version']}）",
+                "pkg": info}
+    return {"ok": False, "manual": True,
+            "error": f"{key} 安装失败（检查网络或软件源）",
+            "detail": "装好 stunnel 后点卡片上的「重新检测」刷新状态。\n\n"
+                      "无法自动安装时手动执行：\n" + manual_install(key)
+                      + "\n\n" + out[-2000:]}
 
 
-def _stunnel_user() -> bool:
-    try:
-        pwd.getpwnam("stunnel4")
-        return True
-    except KeyError:
-        return False
+def _stunnel_user() -> str:
+    """stunnel 降权用户：Debian 系为 stunnel4，其余发行版多为 stunnel。"""
+    for name in ("stunnel4", "stunnel"):
+        try:
+            pwd.getpwnam(name)
+            return name
+        except KeyError:
+            continue
+    return ""
 
 
 def _san_list(extra_sans: list[str] | None) -> list[str]:
@@ -223,7 +320,7 @@ def generate_cert(extra_sans: list[str] | None = None) -> dict:
     if err := require_root():
         return {"ok": False, "error": err}
     if not shutil.which("openssl"):
-        return {"ok": False, "error": "未找到 openssl，请先安装（apt install openssl）"}
+        return {"ok": False, "error": "未找到 openssl，请先用系统包管理器安装 openssl"}
     try:
         CERT_DIR.mkdir(parents=True, exist_ok=True)
         os.chmod(CERT_DIR, 0o700)
@@ -346,8 +443,9 @@ def render_conf(cfg: dict, backend: str) -> str:
         f"cert    = {CHAIN_FILE}",
         "TIMEOUTclose = 0",
     ]
-    if _stunnel_user():
-        lines += ["setuid  = stunnel4", "setgid  = stunnel4"]
+    user = _stunnel_user()
+    if user:
+        lines += [f"setuid  = {user}", f"setgid  = {user}"]
     return "\n".join(lines) + "\n"
 
 
@@ -459,7 +557,7 @@ def apply(payload: dict) -> dict:
     info = pkg_info()
     if not info["installed"]:
         return {"ok": False, "need_pkg": True,
-                "error": "未安装 stunnel4，请先点击「安装 stunnel4」"}
+                "error": "未安装 stunnel，请先点击「安装」"}
     ok, msg, v = _validate(payload)
     if not ok:
         return {"ok": False, "error": msg}
@@ -610,7 +708,7 @@ def boot_check() -> dict:
     if not cfg.get("enabled"):
         return {"ok": True, "warning": ""}
     if not pkg_info()["installed"]:
-        return {"ok": False, "warning": "已启用但 stunnel4 未安装，功能不可用"}
+        return {"ok": False, "warning": "已启用但 stunnel 未安装，功能不可用"}
     if not UNIT_FILE.exists():
         return {"ok": False,
                 "warning": f"已启用但 systemd 单元缺失（{UNIT_FILE}）"}

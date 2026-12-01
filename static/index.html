@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=26.11.30a">
-<link rel="alternate icon" type="image/png" href="/favicon.png?v=26.11.30a">
-<link rel="apple-touch-icon" href="/favicon.png?v=26.11.30a">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=26.12.01a">
+<link rel="alternate icon" type="image/png" href="/favicon.png?v=26.12.01a">
+<link rel="apple-touch-icon" href="/favicon.png?v=26.12.01a">
 <title>clashaux</title>
-<link rel="stylesheet" href="/style.css?v=26.11.30a">
+<link rel="stylesheet" href="/style.css?v=26.12.01a">
 </head>
 <body>
 <!-- 极光氛围层：4 条渐变光带 + HUD 网格 + 星点 + 扫描线（纯装饰，不参与交互） -->
@@ -97,7 +97,7 @@
       <div class="hint">在 mixed-port 前加一层 stunnel TLS 终结：客户端填 <b>https://本机:端口</b>（默认 8443），CONNECT 域名被包进 TLS，中间路由只能看到加密流量。自签证书需客户端信任一次，可从本卡下载。</div>
       <div class="tp-grid">
         <div class="kv">
-          <dt>stunnel4</dt><dd id="tpPkg"><span class="sk"></span></dd>
+          <dt>stunnel</dt><dd id="tpPkg"><span class="sk"></span></dd>
           <dt>转发后端</dt><dd id="tpBackend">–</dd>
           <dt>证书指纹</dt><dd><span class="copyable" id="tpFinger">–</span></dd>
           <dt>有效期至</dt><dd id="tpExpire">–</dd>
@@ -109,7 +109,7 @@
             <dt>证书域名</dt><dd><input type="text" class="input" id="tpSans" style="width:100%;min-width:0" placeholder="额外域名或 IP，逗号分隔；本机 IP 自动包含"></dd>
           </div>
           <div class="file-row">
-            <button class="btn primary" id="btnTpInstall" hidden>安装 stunnel4</button>
+            <button class="btn primary" id="btnTpInstall" hidden>安装 stunnel</button>
             <button class="btn primary" id="btnTpSave">保存并应用</button>
             <button class="btn danger" id="btnTpDisable">停用</button>
             <button class="btn" id="btnTpDownload">下载证书</button>
@@ -117,6 +117,9 @@
           </div>
           <span class="file-name" id="tpDirty" style="display:none;color:var(--warn)">● 未保存</span>
         </div>
+      </div>
+      <div class="hint" id="tpManual" style="display:none;margin-top:12px">
+        <span id="tpManualTip"></span><span class="copyable" id="tpManualCmd" title="点击复制安装命令">–</span>
       </div>
       <div class="hint" style="margin-top:12px">FlClash / mihomo 客户端配置：已按当前面板参数生成，远程使用只需把 <b>server</b> 改为映射地址。可在下方直接修改后复制或下载，导入客户端（FlClash → 配置 → + → 从文件导入）即可，无需安装 CA。</div>
       <textarea id="flcEditor" class="input" style="width:100%;min-height:240px;resize:none;margin-top:8px;font-size:12px;line-height:1.5" placeholder="加载中…" spellcheck="false"></textarea>
@@ -610,6 +613,7 @@ $("btnBasicSave").onclick = async () => {
 
 /* ---------- HTTPS 代理 ---------- */
 let tlsDirty = false;
+let tlsState = null;   // 最近一次 /api/tls/status，安装按钮与手动命令提示用
 
 function tlsMarkDirty() {
   tlsDirty = true;
@@ -636,6 +640,7 @@ async function loadTlsProxy() {
 }
 
 function renderTls(d) {
+  tlsState = d;
   const badge = $("tpState");
   const pkgOk = !!d.pkg.installed;
   if (!pkgOk) { badge.className = "badge unknown"; badge.textContent = "未安装"; }
@@ -643,11 +648,36 @@ function renderTls(d) {
   else if (d.config.enabled) { badge.className = "badge off"; badge.textContent = "已停止"; }
   else { badge.className = "badge unknown"; badge.textContent = "已停用"; }
 
-  $("btnTpInstall").hidden = pkgOk;
+  // 安装按钮：识别到包管理器时一键安装，否则改为重新检测（并给出各发行版命令）
+  const inst = $("btnTpInstall");
+  inst.hidden = pkgOk;
+  inst.disabled = false;
+  inst.textContent = d.pkg.manager ? "安装 " + d.pkg.package : "重新检测";
+  inst.title = d.pkg.manager
+    ? "使用 " + d.pkg.manager + " 自动安装 stunnel"
+    : "未识别到包管理器，点击查看手动安装命令";
   $("btnTpSave").disabled = !pkgOk;
   $("btnTpDisable").disabled = !pkgOk || !d.config.enabled;
   $("btnTpDownload").disabled = !(pkgOk && d.cert.exists);
   $("btnTpCert").disabled = !pkgOk;
+
+  // 未安装时展示本机对应的安装方式（发行版命令不同，避免只说 apt）
+  $("tpManual").style.display = pkgOk ? "none" : "";
+  if (!pkgOk) {
+    $("tpManualTip").textContent = d.pkg.manager
+      ? "本机 " + (d.pkg.distro || "") + " 可用 " + d.pkg.manager + " 自动安装；失败时手动执行 "
+      : "本机 " + (d.pkg.distro || "") + " 未识别到包管理器，请手动安装后点「重新检测」：";
+    const cmd = $("tpManualCmd");
+    if (d.pkg.manager) {
+      cmd.textContent = d.pkg.manual;
+      cmd.title = "点击复制安装命令";
+      cmd.onclick = () => tlsCopy(d.pkg.manual, "已复制安装命令");
+    } else {
+      cmd.textContent = "查看各发行版安装命令";
+      cmd.title = "点击查看";
+      cmd.onclick = () => showDetail("手动安装 stunnel", d.pkg.manual + "\n\n装好后点卡片上的「重新检测」。");
+    }
+  }
 
   $("tpPkg").textContent = pkgOk ? "v" + d.pkg.version : "未安装";
   $("tpBackend").textContent = d.config.backend || "–";
@@ -709,10 +739,18 @@ $("btnTpDisable").onclick = async () => {
   });
 };
 
-$("btnTpInstall").onclick = () => tlsRun(async () => {
-  const d = await api("/api/tls/install-pkg", { method: "POST" });
-  toast(d.message || d.error, d.ok, d.detail || "");
-});
+$("btnTpInstall").onclick = () => {
+  const pkg = (tlsState && tlsState.pkg) || {};
+  if (!pkg.manager) {   // 无法自动安装：只展示命令并重新检测
+    if (pkg.manual) showDetail("手动安装 stunnel", pkg.manual + "\n\n装好后点卡片上的「重新检测」。");
+    loadTlsProxy();
+    return;
+  }
+  tlsRun(async () => {
+    const d = await api("/api/tls/install-pkg", { method: "POST" });
+    toast(d.message || d.error, d.ok, d.detail || "");
+  });
+};
 
 $("btnTpCert").onclick = async () => {
   if (!await popConfirm($("btnTpCert"))) return;
