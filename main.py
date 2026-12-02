@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from core import ageimport
 from core import basic as basicm
 from core import config as cfg
 from core import mihomo
@@ -477,9 +478,11 @@ async def api_basic_save(body: BasicBody):
         result["ok"] = False
         result["error"] = f"配置已写入但重载失败: {rmsg}"
         return result
-    result["message"] = ("生效配置不存在，已按基础设置自动生成并写入，mihomo 已重载"
-                         if result.get("created")
-                         else "基础设置已保存并写入配置最头部，mihomo 已重载")
+    result["message"] = (
+        "生效配置不存在，已按基础设置自动生成并写入，mihomo 已重载"
+        if result.get("created")
+        else "基础设置已保存并写入配置最头部，mihomo 已重载"
+    )
     # mixed-port 变更后同步 HTTPS 代理的转发目标（未启用时自动跳过）
     try:
         t = await asyncio.to_thread(tlsproxy.sync_backend)
@@ -575,6 +578,19 @@ async def api_config_preview(file: UploadFile):
 @app.post("/api/config/apply")
 async def api_config_apply(file: UploadFile):
     return await _apply_text(await _read_upload(file))
+
+
+@app.post("/api/config/decrypt-apply")
+async def api_config_decrypt_apply(file: UploadFile, secret_key: str = Form("")):
+    """解密 age 加密的配置后直接写入并重载；私钥仅在本次请求内使用。"""
+    raw = await file.read()
+    try:
+        text = await asyncio.to_thread(
+            ageimport.decrypt, secret_key, raw, file.filename or ""
+        )
+    except ageimport.AgeDecryptError as e:
+        return {"ok": False, "stage": "decrypt", "error": str(e)}
+    return await _apply_text(text)
 
 
 @app.post("/api/config/preview-text")

@@ -1,13 +1,13 @@
 # clashaux
 
-**v26.12.01a0**
+**v26.12.02a0**
 
 mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅和服务。
 
 ## 功能
 
 - **安装检测** — 启动/登录前检测 mihomo 是否安装；未安装时禁止登录，页面提示「你未安装 mihomo」并给出 [GitHub 下载地址](https://github.com/MetaCubeX/mihomo/releases/latest)、**本机适配建议**（自动读取 `/proc/cpuinfo` 指令集判定可用的最高 GOAMD64 档位，给出应下载的安装包文件名）与档位选择说明；选中安装包后即时提示架构/档位是否合适；可自行下载 `.deb` 执行 `sudo apt install ./xxx.deb`（或 `sudo dpkg -i`），也可在阻断弹窗直接上传安装包安装（.deb 自动 dpkg 安装，.gz 解压装二进制并按需补 systemd 单元），点击「重新检测」通过才会开放登录并自动释放 metacubexd
-- **配置管理** — 上传/粘贴配置，自动换头拼接 base.yaml，mihomo -t 校验后写入，支持备份与回滚
+- **配置管理** — 上传/粘贴配置，自动换头拼接 base.yaml，mihomo -t 校验后写入，支持备份与回滚；支持导入 age 加密配置：上传密文 + 私钥一键解密后走同一校验/备份/重载流程，私钥仅本次使用、不落盘
 - **基础设置** — external-controller、external-ui、secret、mixed-port 网页修改，保存后置于配置文件最头部并自动重载
 - **订阅管理** — 保存订阅链接，拉取 → 换头 → 校验 → 一键生效；「全部更新」批量逐个生效并汇总 toast 结果；拉取失败自动 DoH 解析与本机代理兜底；写入期间各更新按钮互斥
 - **内核升级** — 内核状态卡「升级」按钮上传更高版本安装包（.deb/.gz），弹窗给出本机适配建议与应选文件名；安装前校验：新版本必须高于当前版本、GOAMD64 档位与当前内核相同（v1→v1/v2→v2/v3→v3）、平台为 linux、CPU 架构相同，任一不符拒绝并提示原因；档位取自**包内二进制内嵌的编译参数**（比文件名可信），并识别官方全部命名变体（`go120/go122/go124` 工具链变体、`compatible`、`softfloat/hardfloat`、`armv7/loong64/riscv64/…` 等）与改名包；升级成功自动重新释放面板与 geo 数据
@@ -17,7 +17,7 @@ mihomo (Clash Meta) 辅助管理面板，提供 Web UI 来管理配置、订阅�
 - **内置面板** — metacubexd 打包进程序，检测到 mihomo 后自动释放到 **mihomo 数据目录**（systemd 单元 `-d` 参数，deb 安装默认为 `/etc/mihomo`）下的 `metacubexd/`，无需联网下载；「基础设置」卡的「升级面板」按钮支持上传官方 `compressed-dist.tgz` 升级面板：弹窗显示当前面板版本（读 `index.html` 的 `appVersion`）与应选升级包，安装前校验包内含 `index.html` 且版本必须高于当前面板，先解压到临时目录校验通过再原子替换、失败自动还原，deb/rpm/AppImage/exe/dmg 等桌面客户端包与超大文件直接拒绝；升级弹窗标题栏的「重新释放面板」可随时恢复内置版本（面板文件丢失、损坏、误删或升级后回退时使用）；「打开面板」跳转时把当前 `secret` 写在 URL 片段里（`#/setup?hostname=&port=&secret=`），metacubexd 读后即连并替换为 `#/overview`，无需再输密码——片段不发给内核、不进浏览器历史，直接访问或收藏 `/ui/` 仍需手输密钥
 - **配置备份** — 自动保留最近 5 份配置备份，支持下载与上传；上传备份先经 mihomo -t 校验，重名自动追加序号，超出 5 份自动清理最旧；可直接回滚
 - **HTTPS 代理** — 在 mixed-port 前加一层 stunnel TLS 终结（默认监听 8443），客户端以 `https://IP:端口` 连接，CONNECT 目标域名包裹在 TLS 内，适合经蒲公英映射等跨网远程接入；支持 stunnel 一键安装（自动识别 apt/dnf/yum/zypper/pacman/apk，失败或无法识别时在卡片给出本机手动安装命令）、保存并应用（TLS+CONNECT 探活，失败自动回滚配置与证书）、停用、证书下载与重新生成；证书为「自签 CA + 服务端证书」两级结构（服务端含 serverAuth EKU 与 SAN，兼容 Windows schannel / Chrome / Zero Omega），改证书域名只重签服务端证书，CA 不变、客户端无需重新导入；转发后端跟随 mixed-port 自动同步
-- **FlClash 客户端配置** — HTTPS 代理卡内置 mihomo / FlClash 配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），可在线编辑后复制或下载 `flclash-home.yaml`，远程使用只需把 `server` 改为映射地址即可导入，支持一键恢复默认，客户端无需安装 CA
+- **FlClash 客户端配置** — HTTPS 代理卡内置 mihomo / FlClash 配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），可在线编辑后复制或下载 `flclash.yaml`，远程使用只需把 `server` 改为映射地址即可导入，支持一键恢复默认，客户端无需安装 CA
 - **面板设置** — 点击左上角 Logo 弹出设置弹窗，验证当前 Token 后可修改端口与 Token；改 Token 即时生效，改端口保存后自动重启绑定新地址
 - **网站图标** — favicon.svg 优先、favicon.png 兜底，浏览器标签页/侧边栏显示面板图标；鉴权白名单放行图标文件
 - **界面主题** — 内置「极光深空」深色主题：4 条漂移极光光带 + HUD 网格 + 星点 + 缓慢扫描线组成的氛围背景层、半透明玻璃卡片、渐变发光描边与状态指示；卡片支持悬停浮起与光标微光，桌面/手机自适应，并跟随系统「减少动效」偏好关闭全部动画
@@ -139,6 +139,18 @@ uv run pyinstaller --onefile \
 
 ## 更新日志
 
+### v26.12.02a0
+
+**新增**
+
+- 「配置更新」卡新增「导入加密配置」：上传 `mihomo age encrypt` 生成的密文并填入对应私钥，一键解密后按常规流程（去头拼 base.yaml → `mihomo -t` 校验 → 备份 → 写入 → 重载）生效；私钥仅在本次请求内使用，不落盘、不写日志、不随 `basic.json` 保存
+- 解密失败（私钥不匹配、文件损坏、非 UTF-8 文本）在弹窗内直接提示，`mihomo -t` 校验输出通过 toast 详情展开
+
+**变更**
+
+- 不再提供 age 密钥管理（生成/更换密钥、私钥注入 systemd drop-in、公钥展示与持久化），age 仅在「导入加密配置」时临时使用；`basic.json` 恢复为 external-controller / external-ui / secret / mixed-port 四个键
+- 版本号统一为 `26.12.02a0`（`pyproject.toml`、`README.md`、静态资源缓存参数 `?v=`），`uv.lock` 按 PEP 440 规范化为 `26.12.2a0`
+
 ### v26.12.01a0
 
 **新增**
@@ -159,7 +171,7 @@ uv run pyinstaller --onefile \
 - 「HTTPS 代理」卡片：在 mihomo mixed-port 前叠加 stunnel TLS 终结（默认监听 8443），客户端以 `https://IP:端口` 连接，CONNECT 目标域名包裹在 TLS 内，适合经蒲公英映射等跨网远程接入
 - stunnel4 一键安装（apt，失败自动 `apt-get update` 后重试一次）、保存并应用、停用、服务状态与可复制的代理地址展示；应用后自动 TLS+CONNECT 探活，失败自动回滚配置与证书并附服务日志
 - 证书管理：自动生成「自签 CA + 服务端证书」两级证书，服务端证书含 serverAuth EKU 与 SAN（本机回环 + 全部本机 IP + 自定义域名/IP），兼容 Windows schannel / Chrome / Zero Omega；CA 证书可下载导入客户端，修改证书域名只重签服务端证书，CA 不变、客户端无需重新导入
-- FlClash / mihomo 客户端配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），支持在线编辑、复制、下载 `flclash-home.yaml` 与恢复默认，客户端无需安装 CA
+- FlClash / mihomo 客户端配置生成器：按当前面板参数生成默认配置（入口地址、端口、家里网段、DoH 加密 DNS），支持在线编辑、复制、下载 `flclash.yaml` 与恢复默认，客户端无需安装 CA
 - 基础设置修改 mixed-port 后自动同步 stunnel 转发后端，面板启动时自检单元与后端一致性
 
 **变更**
