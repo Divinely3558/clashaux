@@ -607,6 +607,15 @@ async def api_config_apply_text(body: TextBody):
     return await _apply_text(body.text)
 
 
+@app.post("/api/config/reset-default")
+async def api_config_reset_default():
+    """恢复默认配置：仅重置正文（节点/出口组/规则），头部（基础设置 + base.yaml）保持不变。"""
+    result = await _apply_text(cfg.DEFAULT_BODY)
+    if result.get("ok"):
+        result["message"] = "已恢复默认配置（节点清空，出口组仅 DIRECT）"
+    return result
+
+
 @app.get("/api/backups")
 async def api_backups():
     return {"items": await asyncio.to_thread(cfg.list_backups)}

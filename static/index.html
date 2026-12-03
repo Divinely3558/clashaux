@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=26.12.02a0">
-<link rel="alternate icon" type="image/png" href="/favicon.png?v=26.12.02a0">
-<link rel="apple-touch-icon" href="/favicon.png?v=26.12.02a0">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=26.12.02a1">
+<link rel="alternate icon" type="image/png" href="/favicon.png?v=26.12.02a1">
+<link rel="apple-touch-icon" href="/favicon.png?v=26.12.02a1">
 <title>clashaux</title>
-<link rel="stylesheet" href="/style.css?v=26.12.02a0">
+<link rel="stylesheet" href="/style.css?v=26.12.02a1">
 </head>
 <body>
 <!-- 极光氛围层：4 条渐变光带 + HUD 网格 + 星点 + 扫描线（纯装饰，不参与交互） -->
@@ -157,7 +157,7 @@
 
     <div class="col-2 col-2-compact">
       <section class="card" id="secSub">
-        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 019 9M4 4a16 16 0 0116 16"/><circle cx="5" cy="19" r="1"/></svg>订阅更新</h2>
+        <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 019 9M4 4a16 16 0 0116 16"/><circle cx="5" cy="19" r="1"/></svg>订阅更新<button class="btn" id="btnSubReset" style="margin-left:auto" title="清空节点与规则，恢复为仅 DIRECT 出口的默认配置（头部不变）">恢复默认</button></h2>
         <div class="file-row">
           <input type="text" class="input" id="subUrl" placeholder="https://… 订阅链接">
           <label class="switch"><input type="checkbox" id="subProxy">走本机代理</label>
@@ -1113,6 +1113,7 @@ function setSubBusy(v) {
   subUpdBtns.forEach(b => { b.disabled = v; });
   btnSubApply.disabled = v || !subUrl.value.trim();
   $("btnSubUpdateAll").disabled = v;
+  $("btnSubReset").disabled = v;
 }
 
 function reportResult(d) {
@@ -1212,6 +1213,27 @@ $("btnSubUpdateAll").onclick = async () => {
   setSubBusy(false);
   btnSubPreview.disabled = false;
   btn.textContent = "全部更新";
+};
+
+// 恢复默认配置：仅重置正文（节点/出口组/规则），头部（基础设置 + base.yaml）保持不变
+$("btnSubReset").onclick = async () => {
+  if (subBusy) return;
+  if (!await popConfirm($("btnSubReset"))) return;
+  const btn = $("btnSubReset");
+  setSubBusy(true);
+  btn.textContent = "恢复中…";
+  try {
+    const d = await api("/api/config/reset-default", { method: "POST" });
+    if (d.ok) {
+      toast((d.message || "已恢复默认配置") + statsLine(d.stats), true);
+    } else {
+      toast(d.error || "恢复失败", false, (d.error || "") + (d.output ? "\n" + d.output : ""));
+    }
+    refreshStatus();
+    refreshBackups();
+  } catch (e) { toast(e.message, false); }
+  btn.textContent = "恢复默认";
+  setSubBusy(false);
 };
 
 async function refreshSubs() {

@@ -35,6 +35,21 @@ def live_link() -> Path:
 # 属于"正文"的顶层键：新文件从第一个命中的键开始保留到文件尾
 BODY_KEYS = ("proxies", "proxy-groups", "proxy-providers", "rule-providers", "rules", "sub-rules")
 
+# 「恢复默认」只重置正文：清空节点、单一出口组（DIRECT）、MATCH 兜底规则；
+# 头部（基础设置 + base.yaml）保持不动，仍由 build_candidate 拼接。
+DEFAULT_BODY = """\
+proxies: []
+
+proxy-groups:
+  - name: 出口
+    type: select
+    proxies:
+      - DIRECT
+
+rules:
+  - MATCH,出口
+"""
+
 
 class ConfigError(Exception):
     """配置处理失败。"""
