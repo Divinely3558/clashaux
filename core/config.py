@@ -343,15 +343,17 @@ def rollback(name: str) -> tuple[bool, str]:
     return True, f"已回滚到 {name}"
 
 
-def apply(new_text: str) -> dict:
+def apply(new_text: str, backup: bool = True) -> dict:
     """完整生效流程：校验 → 备份 → 写入。重载由调用方执行。
 
-    尚无生效配置（首次使用）时跳过备份，直接生成。
+    尚无生效配置（首次使用）时跳过备份，直接生成；
+    backup=False 时不生成备份（用于「恢复默认」这类无需留档的操作）。
     """
     candidate = build_candidate(new_text)
     ok, out = validate(candidate)
     if not ok:
         return {"ok": False, "stage": "validate", "error": "mihomo -t 校验未通过", "output": out}
-    backup = backup_current()
+    existed = live_link().exists()
+    saved = backup_current() if backup else ""
     _atomic_write(live_target(), candidate)
-    return {"ok": True, "backup": backup, "created": not backup, "stats": stats(candidate)}
+    return {"ok": True, "backup": saved, "created": not existed, "stats": stats(candidate)}

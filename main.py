@@ -369,9 +369,9 @@ async def _preview_text(text: str) -> dict:
     return result
 
 
-async def _apply_text(text: str) -> dict:
+async def _apply_text(text: str, backup: bool = True) -> dict:
     try:
-        result = await asyncio.to_thread(cfg.apply, text)
+        result = await asyncio.to_thread(cfg.apply, text, backup)
     except ConfigError as e:
         return {"ok": False, "stage": "apply", "error": str(e)}
     if not result["ok"]:
@@ -609,8 +609,11 @@ async def api_config_apply_text(body: TextBody):
 
 @app.post("/api/config/reset-default")
 async def api_config_reset_default():
-    """恢复默认配置：仅重置正文（节点/出口组/规则），头部（基础设置 + base.yaml）保持不变。"""
-    result = await _apply_text(cfg.DEFAULT_BODY)
+    """恢复默认配置：仅重置正文（节点/出口组/规则），头部（基础设置 + base.yaml）保持不变。
+
+    不生成配置备份：恢复默认是可重复的基准操作，不必占用 5 份备份名额。
+    """
+    result = await _apply_text(cfg.DEFAULT_BODY, backup=False)
     if result.get("ok"):
         result["message"] = "已恢复默认配置（节点清空，出口组仅 DIRECT）"
     return result
