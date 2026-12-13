@@ -139,6 +139,12 @@ async def lifespan(_app: FastAPI):
     if not r.get("ok"):
         logger.warning("install-service.sh 释放失败: %s", r.get("error"))
     try:
+        removed = cfg.prune_default_backups()
+        if removed:
+            logger.info("已清理 %d 份无意义的默认配置备份", removed)
+    except OSError as e:
+        logger.warning("清理默认配置备份失败: %s", e)
+    try:
         t = tlsproxy.boot_check()
         if t.get("warning"):
             logger.warning("HTTPS 代理: %s", t["warning"])

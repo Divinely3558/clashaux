@@ -259,12 +259,18 @@ def live_info(auto_create: bool = False) -> dict:
 def backup_current() -> str:
     """备份当前生效配置到 backups/，超出保留数时清理旧备份。
 
-    尚无生效配置时返回空串（首次使用没有可备份的内容）。
+    尚无生效配置时返回空串（首次使用没有可备份的内容）；
+    当前配置正文就是「恢复默认」的基准正文时不备份（留档没有意义）。
     """
     try:
         path = live_file()
     except ConfigError:
         return ""
+    try:
+        if strip_header(path.read_text(encoding="utf-8")).strip() == DEFAULT_BODY.strip():
+            return ""
+    except (ConfigError, OSError):
+        pass
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     name = f"config-{datetime.now():%Y%m%d-%H%M%S}.yaml"
     shutil.copy2(path, BACKUP_DIR / name)
@@ -272,6 +278,21 @@ def backup_current() -> str:
     for p in olds[:-KEEP_BACKUPS]:
         p.unlink()
     return name
+
+
+def prune_default_backups() -> int:
+    """清理历史遗留的默认配置备份（正文即「恢复默认」基准，留档无意义），返回删除数。"""
+    if not BACKUP_DIR.exists():
+        return 0
+    removed = 0
+    for p in BACKUP_DIR.glob("config-*.yaml"):
+        try:
+            if strip_header(p.read_text(encoding="utf-8")).strip() == DEFAULT_BODY.strip():
+                p.unlink()
+                removed += 1
+        except (ConfigError, OSError):
+            continue
+    return removed
 
 
 def list_backups() -> list[dict]:
